@@ -6,6 +6,7 @@
     <title>Tambah Siswa - SMP Djojoredjo</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <style>
         ::-webkit-scrollbar {
             width: 6px;
@@ -23,7 +24,6 @@
 <body class="bg-[#EAF0F6] font-sans text-slate-800 antialiased overflow-x-hidden"
       data-default-tab="{{ ($errors->has('file_excel') || session('tab') === 'excel' || session('toast_duplikat')) ? 'excel' : 'manual' }}">
 
-    <!-- TOAST PEMBERITAHUAN DUPLIKAT NISN & NAMA -->
     @if (session('toast_duplikat'))
         @php $toast = session('toast_duplikat'); @endphp
         <div id="toastDuplikat"
@@ -57,7 +57,6 @@
         @include('layouts.partials.sidebar')
 
         <main class="flex-1 flex flex-col min-w-0 overflow-y-auto min-h-screen">
-            <!-- TOPBAR HEADER -->
             <header class="bg-[#EAF0F6]/90 backdrop-blur-md sticky top-0 z-20 px-4 sm:px-8 py-3.5 flex justify-between items-center gap-3 border-b border-slate-200/50 lg:border-none">
                 <div class="flex items-center gap-3 min-w-0">
                     <button type="button" id="mobileSidebarBtn" aria-label="Buka Menu"
@@ -76,11 +75,9 @@
                 </a>
             </header>
 
-            <!-- MAIN BODY CONTENT -->
             <div class="px-4 sm:px-8 pb-8 pt-2 flex-1">
                 <div class="max-w-2xl mx-auto space-y-5 sm:space-y-6">
 
-                    <!-- HERO HEADER CARD -->
                     <div class="rounded-3xl bg-gradient-to-r from-[#19A389] to-[#0D6353] text-white p-5 sm:p-6 shadow-xl flex items-center justify-between gap-4">
                         <div>
                             <p class="text-[11px] uppercase tracking-widest text-white/75 font-semibold">Master Data Peserta Didik</p>
@@ -92,10 +89,8 @@
                         </div>
                     </div>
 
-                    <!-- FORM & IMPORT CARD -->
                     <div class="bg-white rounded-3xl p-5 sm:p-8 shadow-xl border border-slate-100 space-y-5">
 
-                        <!-- TAB SWITCHER: MANUAL VS EXCEL -->
                         <div class="bg-slate-100 p-1.5 rounded-2xl grid grid-cols-2 gap-1.5 text-xs font-bold">
                             <button type="button" id="tabBtnManual" onclick="switchTab('manual')"
                                     class="py-2.5 px-3 rounded-xl bg-white text-[#138A73] shadow-sm transition flex items-center justify-center gap-2">
@@ -129,7 +124,7 @@
                         @endif
 
                         @if ($errors->any())
-                            <div class="p-4 bg-rose-100 border border-rose-300 text-rose-800 text-xs rounded-2xl">
+                            <div role="alert" class="p-4 bg-rose-50 border border-rose-300 text-rose-800 text-xs rounded-2xl">
                                 <ul class="list-disc pl-4 space-y-1 font-medium">
                                     @foreach ($errors->all() as $error)
                                         <li>{{ $error }}</li>
@@ -139,30 +134,33 @@
                         @endif
 
                         <!-- PANEL 1: FORM INPUT MANUAL -->
-                        <form id="panelManual" action="{{ route('admin.siswa.store') }}" method="POST" class="space-y-4">
+                        <form id="panelManual" action="{{ route('admin.siswa.store') }}" method="POST" class="space-y-4" novalidate>
                             @csrf
                             <div>
-                                <label class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                                <label for="nisnSiswa" class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
                                     NISN <span class="text-rose-500">*</span>
                                 </label>
-                                <input type="text" name="nisn" value="{{ old('nisn') }}" required placeholder="Contoh: 0051234567"
-                                       class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-xs font-mono text-slate-800 focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <input id="nisnSiswa" type="text" name="nisn" inputmode="numeric" pattern="[0-9]*"
+                                       value="{{ old('nisn') }}" required placeholder="Contoh: 0051234567 (hanya angka)"
+                                       class="w-full p-3 bg-slate-50 border {{ $errors->has('nisn') ? 'border-rose-400' : 'border-slate-200' }} rounded-xl text-base sm:text-xs font-mono text-slate-800 focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <p id="errNisnSiswa" class="hidden text-[11px] text-rose-600 font-semibold mt-1"></p>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                                <label for="namaSiswa" class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
                                     Nama Lengkap Siswa <span class="text-rose-500">*</span>
                                 </label>
-                                <input type="text" name="nama" value="{{ old('nama') }}" required placeholder="Masukkan nama lengkap"
-                                       class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-xs text-slate-800 focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <input id="namaSiswa" type="text" name="nama" value="{{ old('nama') }}" required placeholder="Masukkan nama lengkap"
+                                       class="w-full p-3 bg-slate-50 border {{ $errors->has('nama') ? 'border-rose-400' : 'border-slate-200' }} rounded-xl text-base sm:text-xs text-slate-800 focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <p id="errNamaSiswa" class="hidden text-[11px] text-rose-600 font-semibold mt-1"></p>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                                <label for="kelasSiswa" class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
                                     Kelas <span class="text-rose-500">*</span>
                                 </label>
-                                <select name="kelas" required
-                                        class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-xs text-slate-700 font-bold focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <select id="kelasSiswa" name="kelas" required
+                                        class="w-full p-3 bg-slate-50 border {{ $errors->has('kelas') ? 'border-rose-400' : 'border-slate-200' }} rounded-xl text-base sm:text-xs text-slate-700 font-bold focus:outline-none focus:border-[#19A389] focus:bg-white transition">
                                     <option value="">-- Pilih Kelas --</option>
                                     @foreach($kelases as $kelas)
                                         <option value="{{ $kelas->nama_kelas }}" {{ old('kelas') == $kelas->nama_kelas ? 'selected' : '' }}>
@@ -170,18 +168,20 @@
                                         </option>
                                     @endforeach
                                 </select>
+                                <p id="errKelasSiswa" class="hidden text-[11px] text-rose-600 font-semibold mt-1"></p>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                                <label for="jkSiswa" class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
                                     Jenis Kelamin <span class="text-rose-500">*</span>
                                 </label>
-                                <select name="jenis_kelamin" required
-                                        class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-base sm:text-xs text-slate-700 font-semibold focus:outline-none focus:border-[#19A389] focus:bg-white transition">
+                                <select id="jkSiswa" name="jenis_kelamin" required
+                                        class="w-full p-3 bg-slate-50 border {{ $errors->has('jenis_kelamin') ? 'border-rose-400' : 'border-slate-200' }} rounded-xl text-base sm:text-xs text-slate-700 font-semibold focus:outline-none focus:border-[#19A389] focus:bg-white transition">
                                     <option value="">-- Pilih Jenis Kelamin --</option>
                                     <option value="Laki-laki" {{ old('jenis_kelamin') == 'Laki-laki' ? 'selected' : '' }}>Laki-laki</option>
                                     <option value="Perempuan" {{ old('jenis_kelamin') == 'Perempuan' ? 'selected' : '' }}>Perempuan</option>
                                 </select>
+                                <p id="errJkSiswa" class="hidden text-[11px] text-rose-600 font-semibold mt-1"></p>
                             </div>
 
                             <div class="pt-2">
@@ -246,7 +246,6 @@
 
                                     <input type="file" name="file_excel" id="file_excel" accept=".xlsx,.csv" required class="hidden">
 
-                                    <!-- KOTAK BELUM PILIH FILE -->
                                     <div id="dropzone_kosong" onclick="document.getElementById('file_excel').click()"
                                          class="flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-slate-300 hover:border-[#19A389] rounded-2xl bg-slate-50 hover:bg-emerald-50/30 cursor-pointer transition text-center">
                                         <i class="fa-solid fa-cloud-arrow-up text-3xl text-[#19A389] mb-2"></i>
@@ -254,7 +253,6 @@
                                         <span class="text-[11px] text-slate-400 mt-1">Format didukung: .xlsx, .csv (Maksimal 5 MB)</span>
                                     </div>
 
-                                    <!-- KARTU FILE SUDAH DIPILIH -->
                                     <div id="dropzone_terisi" class="hidden p-4 rounded-2xl border-2 border-emerald-400 bg-emerald-50/90 flex items-center justify-between gap-3 shadow-sm">
                                         <div class="flex items-center gap-3 min-w-0">
                                             <div class="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-xl shrink-0 shadow">
@@ -396,6 +394,107 @@
         if (document.body.dataset.defaultTab === 'excel') {
             switchTab('excel');
         }
+
+        // Validasi Form Manual Siswa (NISN wajib angka & semua field wajib diisi)
+        (function () {
+            const formManual = document.getElementById('panelManual');
+            const nisnInput = document.getElementById('nisnSiswa');
+            const errNisn = document.getElementById('errNisnSiswa');
+            const namaInput = document.getElementById('namaSiswa');
+            const errNama = document.getElementById('errNamaSiswa');
+            const kelasInput = document.getElementById('kelasSiswa');
+            const errKelas = document.getElementById('errKelasSiswa');
+            const jkInput = document.getElementById('jkSiswa');
+            const errJk = document.getElementById('errJkSiswa');
+
+            function setFieldError(input, errEl, message) {
+                if (message) {
+                    input.classList.remove('border-slate-200');
+                    input.classList.add('border-rose-500', 'bg-rose-50/40');
+                    if (errEl) {
+                        errEl.textContent = message;
+                        errEl.classList.remove('hidden');
+                    }
+                } else {
+                    input.classList.remove('border-rose-500', 'bg-rose-50/40');
+                    input.classList.add('border-slate-200');
+                    if (errEl) {
+                        errEl.textContent = '';
+                        errEl.classList.add('hidden');
+                    }
+                }
+            }
+
+            nisnInput.addEventListener('input', function () {
+                if (nisnInput.value !== '' && /[^0-9]/.test(nisnInput.value)) {
+                    setFieldError(nisnInput, errNisn, 'NISN hanya boleh berisi angka (0-9), tidak boleh ada huruf.');
+                    if (!nisnInput.dataset.alertedLetter) {
+                        nisnInput.dataset.alertedLetter = '1';
+                        Swal.fire({
+                            title: 'Format NISN Tidak Valid',
+                            text: 'NISN hanya boleh berisi angka saja (0-9). Huruf tidak diperbolehkan.',
+                            icon: 'warning',
+                            confirmButtonColor: '#19A389',
+                            confirmButtonText: 'Mengerti'
+                        });
+                    }
+                } else {
+                    nisnInput.dataset.alertedLetter = '';
+                    setFieldError(nisnInput, errNisn, '');
+                }
+            });
+
+            namaInput.addEventListener('input', () => namaInput.value.trim() !== '' && setFieldError(namaInput, errNama, ''));
+            kelasInput.addEventListener('change', () => kelasInput.value.trim() !== '' && setFieldError(kelasInput, errKelas, ''));
+            jkInput.addEventListener('change', () => jkInput.value.trim() !== '' && setFieldError(jkInput, errJk, ''));
+
+            formManual.addEventListener('submit', function (e) {
+                const masalah = [];
+                const nisnVal = nisnInput.value.trim();
+
+                if (nisnVal === '') {
+                    setFieldError(nisnInput, errNisn, 'NISN wajib diisi dan harus berupa angka.');
+                    masalah.push('NISN masih kosong.');
+                } else if (/[^0-9]/.test(nisnVal)) {
+                    setFieldError(nisnInput, errNisn, 'NISN hanya boleh berisi angka (0-9), huruf tidak diperbolehkan.');
+                    masalah.push('NISN mengandung huruf atau bukan angka.');
+                } else {
+                    setFieldError(nisnInput, errNisn, '');
+                }
+
+                if (namaInput.value.trim() === '') {
+                    setFieldError(namaInput, errNama, 'Nama lengkap siswa wajib diisi.');
+                    masalah.push('Nama lengkap siswa masih kosong.');
+                } else {
+                    setFieldError(namaInput, errNama, '');
+                }
+
+                if (kelasInput.value.trim() === '') {
+                    setFieldError(kelasInput, errKelas, 'Kelas wajib dipilih.');
+                    masalah.push('Kelas belum dipilih.');
+                } else {
+                    setFieldError(kelasInput, errKelas, '');
+                }
+
+                if (jkInput.value.trim() === '') {
+                    setFieldError(jkInput, errJk, 'Jenis kelamin wajib dipilih.');
+                    masalah.push('Jenis kelamin belum dipilih.');
+                } else {
+                    setFieldError(jkInput, errJk, '');
+                }
+
+                if (masalah.length > 0) {
+                    e.preventDefault();
+                    Swal.fire({
+                        title: 'Data Siswa Belum Valid',
+                        html: '<ul class="text-left list-disc pl-5 space-y-1 text-xs">' + masalah.map(m => `<li>${m}</li>`).join('') + '</ul>',
+                        icon: 'error',
+                        confirmButtonColor: '#19A389',
+                        confirmButtonText: 'Perbaiki Sekarang'
+                    });
+                }
+            });
+        })();
     </script>
 </body>
 </html>
