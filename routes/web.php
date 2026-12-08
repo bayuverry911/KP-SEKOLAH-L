@@ -14,7 +14,7 @@ use App\Http\Controllers\Admin\DashboardController; // <--- DITAMBAHKAN UNTUK DA
 use App\Http\Controllers\Admin\KalenderAkademikController;
 use App\Http\Controllers\Admin\RekapUtamaController;
 use App\Http\Controllers\Admin\IzinGuruApprovalController;
-use App\Http\Controllers\Admin\KenaikanKelasController;
+// use App\Http\Controllers\Admin\KenaikanKelasController;
 use App\Http\Controllers\IzinGuruController;
 use App\Http\Controllers\AbsenSiswaController;
 use App\Http\Controllers\AbsenUtamaController;
@@ -104,8 +104,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/izin/{izin}/bukti', [IzinGuruApprovalController::class, 'bukti'])->name('izin.bukti');
 
     // Kenaikan kelas & kelulusan (riwayat kelas_siswas)
-    Route::get('/kenaikan-kelas', [KenaikanKelasController::class, 'index'])->name('kenaikan.index');
-    Route::post('/kenaikan-kelas', [KenaikanKelasController::class, 'proses'])->name('kenaikan.proses');
+    // Route::get('/kenaikan-kelas', [KenaikanKelasController::class, 'index'])->name('kenaikan.index');
+    // Route::post('/kenaikan-kelas', [KenaikanKelasController::class, 'proses'])->name('kenaikan.proses');
 
     Route::get('/rekap-utama', [RekapUtamaController::class, 'index'])->name('rekap-utama');
 

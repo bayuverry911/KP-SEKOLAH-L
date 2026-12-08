@@ -46,20 +46,17 @@ class AbsenSiswaService
         return self::HARI[$tanggal->dayOfWeekIso];
     }
 
-    /** "Selasa, 20 Oktober 2026" (tidak bergantung pada pengaturan locale aplikasi) */
     public static function tanggalPanjang(Carbon $tanggal): string
     {
         return self::namaHari($tanggal) . ', ' . $tanggal->day . ' '
             . self::BULAN[$tanggal->month] . ' ' . $tanggal->year;
     }
 
-    /** "Kelas 7 A" / "7a" / "7A" => "7a" (untuk pencocokan nama kelas) */
     public static function normalKelas(?string $kelas): string
     {
         return preg_replace('/kelas|\s/', '', mb_strtolower((string) $kelas));
     }
 
-    /** Filter kolom kelas (PostgreSQL) yang tidak peka spasi / kata "Kelas" / huruf besar-kecil. */
     public static function whereKelas($query, string $kolom, ?string $kelas)
     {
         return $query->whereRaw(
@@ -87,23 +84,21 @@ class AbsenSiswaService
     public static function sudahDiabsen(string $kelas, string $mapel, string $tanggal): bool
     {
         $q = DB::table('absensi_siswas')
-            ->where('tanggal', $tanggal)
+            ->whereDate('tanggal', $tanggal)
             ->whereRaw('lower(mapel) = ?', [mb_strtolower($mapel)]);
 
         return self::whereKelas($q, 'kelas', $kelas)->exists();
     }
 
-    /** Pertemuan ke-berapa untuk kelas + mapel ini (berdasarkan jumlah hari yang sudah diabsen). */
     public static function pertemuanBerikutnya(string $kelas, string $mapel, string $tanggal): int
     {
         $q = DB::table('absensi_siswas')
-            ->where('tanggal', '<', $tanggal)
+            ->whereDate('tanggal', '<', $tanggal)
             ->whereRaw('lower(mapel) = ?', [mb_strtolower($mapel)]);
 
         return self::whereKelas($q, 'kelas', $kelas)->distinct()->count('tanggal') + 1;
     }
 
-    /** Tahun Pelajaran yang mencakup tanggal tsb; bila tidak ada, yang aktif. */
     public static function tahunPada(?Carbon $tanggal = null): ?TahunPelajaran
     {
         $tanggal ??= self::sekarang();
@@ -114,19 +109,11 @@ class AbsenSiswaService
             ?? TahunPelajaran::aktif();
     }
 
-    /**
-     * Siswa pada sebuah kelas di tahun pelajaran yang mencakup $acuan (default: hari ini).
-     *
-     * Penempatan resmi dibaca dari tabel riwayat `kelas_siswas` (hasil Kenaikan Kelas).
-     * Siswa yang belum punya catatan pada tahun tsb memakai kelas di profilnya (siswas.kelas),
-     * yang TIDAK pernah ditimpa. Siswa berstatus lulus tidak ikut.
-     */
     public static function siswaKelas(string $kelas, ?Carbon $acuan = null): Collection
     {
         return self::siswaKelasTahun($kelas, self::tahunPada($acuan));
     }
 
-    /** Siswa pada sebuah kelas di Tahun Pelajaran tertentu (null = hanya profil siswa). */
     public static function siswaKelasTahun(string $kelas, ?TahunPelajaran $tahun): Collection
     {
         $q = DB::table('siswas')
@@ -153,12 +140,6 @@ class AbsenSiswaService
         ]);
     }
 
-    /**
-     * Daftar jadwal HARI INI untuk seorang guru: jadwal miliknya
-     * + jadwal guru lain yang menugaskannya sebagai pengganti hari ini.
-     *
-     * Status kartu: mulai | belum | sudah | libur | digantikan
-     */
     public static function jadwalHariIni(User $user, ?Carbon $now = null): Collection
     {
         $now ??= self::sekarang();
@@ -172,7 +153,7 @@ class AbsenSiswaService
         $hari    = self::namaHari($now);
         $libur   = self::hariLibur($now);
 
-        $penggantiHariIni = JadwalPengganti::where('tanggal', $tanggal)->get()->keyBy('jadwal_id');
+        $penggantiHariIni = JadwalPengganti::whereDate('tanggal', $tanggal)->get()->keyBy('jadwal_id');
 
         $jadwalSendiri = Jadwal::whereRaw('lower(hari) = ?', [mb_strtolower($hari)])
             ->where(function ($q) use ($guru) {
@@ -210,19 +191,11 @@ class AbsenSiswaService
         return $hasil->sortBy('jam_masuk')->values();
     }
 
-    /** Cari kartu jadwal hari ini milik user untuk jadwal tertentu (null = tidak berhak). */
     public static function kartuUntuk(User $user, int $jadwalId, ?Carbon $now = null): ?object
     {
         return self::jadwalHariIni($user, $now)->firstWhere('id', $jadwalId);
     }
 
-    /**
-     * ABSENSI UTAMA (jam ke-1): satu kali per kelas per hari, dilakukan guru yang mengajar
-     * di jam pertama kelas tersebut hari ini (atau guru penggantinya).
-     * Terpisah dari absensi mapel (yang dipakai untuk % kehadiran).
-     *
-     * Status kartu: mulai | belum | sudah (terkunci) | libur
-     */
     public static function utamaHariIni(User $user, ?Carbon $now = null): Collection
     {
         $now ??= self::sekarang();
@@ -236,18 +209,16 @@ class AbsenSiswaService
         $hari    = mb_strtolower(self::namaHari($now));
         $libur   = self::hariLibur($now);
 
-        // Kelas yang diajar guru ini hari ini (jadwal sendiri yang tidak digantikan + jadwal pengganti)
         $daftarKelas = self::jadwalHariIni($user, $now)
             ->reject(fn ($k) => $k->diganti_oleh)
             ->pluck('kelas')
             ->unique(fn ($k) => self::normalKelas($k));
 
-        $penggantiHariIni = JadwalPengganti::where('tanggal', $tanggal)->get()->keyBy('jadwal_id');
+        $penggantiHariIni = JadwalPengganti::whereDate('tanggal', $tanggal)->get()->keyBy('jadwal_id');
         $toleransi        = (int) config('sekolah.absen_siswa_toleransi_menit', 0);
         $hasil            = collect();
 
         foreach ($daftarKelas as $kelas) {
-            // Jam ke-1 = jadwal paling awal untuk kelas ini hari ini (semua guru)
             $j1 = self::whereKelas(Jadwal::query(), 'kelas', $kelas)
                 ->whereRaw('lower(hari) = ?', [$hari])
                 ->orderBy('jam_masuk')->orderBy('id')
@@ -270,7 +241,7 @@ class AbsenSiswaService
 
             $selesai = self::whereKelas(
                 DB::table('absensi_utamas')->leftJoin('profiles', 'profiles.id', '=', 'absensi_utamas.user_id')
-                    ->where('absensi_utamas.tanggal', $tanggal),
+                    ->whereDate('absensi_utamas.tanggal', $tanggal),
                 'absensi_utamas.kelas',
                 $j1->kelas
             )->first(['profiles.name as nama_guru']);
@@ -302,12 +273,11 @@ class AbsenSiswaService
         return self::utamaHariIni($user, $now)->firstWhere('jadwal_id', $jadwalId);
     }
 
-    /** Nama guru yang mengabsen kelas+mapel pada tanggal tsb (untuk kartu dashboard). */
     public static function namaPengabsen(string $kelas, string $mapel, string $tanggal): ?string
     {
         $q = DB::table('absensi_siswas')
             ->leftJoin('profiles', 'profiles.id', '=', 'absensi_siswas.user_id')
-            ->where('absensi_siswas.tanggal', $tanggal)
+            ->whereDate('absensi_siswas.tanggal', $tanggal)
             ->whereRaw('lower(absensi_siswas.mapel) = ?', [mb_strtolower($mapel)]);
 
         $r = self::whereKelas($q, 'absensi_siswas.kelas', $kelas)->first(['profiles.name as nama', 'absensi_siswas.is_pengganti']);
@@ -319,27 +289,17 @@ class AbsenSiswaService
         return ($r->nama ?: '-') . ($r->is_pengganti ? ' (Pengganti)' : '');
     }
 
-    // =====================================================================
-    //  REKAP ABSENSI UTAMA (sekolah, sekali per hari) - dipakai guru & admin
-    // =====================================================================
-
-    /** Seluruh kelas sekolah (Rekap Absensi Utama dapat dipantau semua guru & admin). */
     public static function semuaKelas(): Collection
     {
         return Kelas::orderBy('nama_kelas')->pluck('nama_kelas')
             ->sortBy(fn ($k) => $k, SORT_NATURAL | SORT_FLAG_CASE)->values();
     }
 
-    /**
-     * Status Absensi Utama sebuah kelas pada tanggal tertentu.
-     * Dipakai di form absen mapel: guru mapel bisa membandingkan kehadiran sekolah (jam ke-1)
-     * dengan kehadiran di jamnya, dan tahu siapa yang perlu diingatkan bila belum diisi.
-     */
     public static function infoUtama(string $kelas, string $tanggal): array
     {
         $q = DB::table('absensi_utamas')
             ->leftJoin('profiles', 'profiles.id', '=', 'absensi_utamas.user_id')
-            ->where('absensi_utamas.tanggal', $tanggal);
+            ->whereDate('absensi_utamas.tanggal', $tanggal);
 
         $rows = self::whereKelas($q, 'absensi_utamas.kelas', $kelas)
             ->get(['absensi_utamas.siswa_id', 'absensi_utamas.status', 'profiles.name as nama']);
@@ -371,10 +331,6 @@ class AbsenSiswaService
         ];
     }
 
-    /**
-     * Ringkasan HARI INI untuk semua kelas: siapa guru jam ke-1 dan apakah Absensi Utama sudah diisi.
-     * Status: sudah | belum (waktunya lewat) | menunggu (belum jam) | libur
-     */
     public static function ringkasanUtamaHariIni(): Collection
     {
         $now     = self::sekarang();
@@ -382,11 +338,11 @@ class AbsenSiswaService
         $hari    = mb_strtolower(self::namaHari($now));
         $libur   = self::hariLibur($now);
 
-        $pengganti = JadwalPengganti::where('tanggal', $tanggal)->get()->keyBy('jadwal_id');
+        $pengganti = JadwalPengganti::whereDate('tanggal', $tanggal)->get()->keyBy('jadwal_id');
 
         $selesai = DB::table('absensi_utamas')
             ->leftJoin('profiles', 'profiles.id', '=', 'absensi_utamas.user_id')
-            ->where('absensi_utamas.tanggal', $tanggal)
+            ->whereDate('absensi_utamas.tanggal', $tanggal)
             ->get(['absensi_utamas.kelas', 'profiles.name as nama'])
             ->unique(fn ($r) => self::normalKelas($r->kelas))
             ->keyBy(fn ($r) => self::normalKelas($r->kelas));
@@ -399,7 +355,7 @@ class AbsenSiswaService
                 ->orderBy('jam_masuk')->orderBy('id')->first();
 
             if (! $j1) {
-                continue; // tidak ada pelajaran hari ini
+                continue;
             }
 
             $p        = $pengganti->get($j1->id);
@@ -423,7 +379,6 @@ class AbsenSiswaService
         return $hasil->sortBy('jam_masuk')->values();
     }
 
-    /** Daftar kelas yang diajar guru ini (jadwal sendiri + jadwal pengganti). */
     public static function kelasGuru(User $user): Collection
     {
         $guru = self::guruDari($user);
@@ -455,7 +410,7 @@ class AbsenSiswaService
     /**
      * Filter waktu rekap. Tiga mode terpisah:
      *  - bulan   : satu bulan penuh (input month) - default, bulan ini
-     *  - tanggal : satu tanggal tunggal
+     *  - tanggal : satu tanggal tunggal (mendukung parameter query 'tgl' maupun 'tanggal')
      *  - rentang : periode pembelajaran / rentang tanggal manual
      */
     public static function rentang(Request $request): array
@@ -487,7 +442,10 @@ class AbsenSiswaService
 
         $bulanAwal = $parse($request->query('bulan') ? $request->query('bulan') . '-01' : null);
         $bulan     = ($bulanAwal ?? $now->copy()->startOfMonth())->format('Y-m');
-        $tanggal   = ($parse($request->query('tanggal')) ?? $now->copy()->startOfDay())->toDateString();
+
+        // Terima 'tgl' (dari form rekap siswa) maupun 'tanggal'
+        $rawTanggal = $request->query('tgl') ?: $request->query('tanggal');
+        $tanggal    = ($parse($rawTanggal) ?? $now->copy()->startOfDay())->toDateString();
 
         if ($mode === 'bulan') {
             $dari   = Carbon::createFromFormat('Y-m-d', $bulan . '-01', self::TZ)->startOfDay();
@@ -501,8 +459,8 @@ class AbsenSiswaService
 
             if (! $dari || ! $sampai) {
                 if ($periode) {
-                    $dari   = $periode->tanggal_mulai->copy();
-                    $sampai = $periode->tanggal_selesai->copy();
+                    $dari   = $periode->tanggal_mulai->copy()->startOfDay();
+                    $sampai = $periode->tanggal_selesai->copy()->startOfDay();
                 } else {
                     $dari   = $now->copy()->startOfMonth();
                     $sampai = $now->copy()->endOfMonth()->startOfDay();
@@ -520,7 +478,6 @@ class AbsenSiswaService
         return compact('dari', 'sampai', 'periodeList', 'periodeId', 'mode', 'bulan', 'tanggal');
     }
 
-    /** Data lengkap halaman Rekap Absensi Utama (view shared.rekap_utama). */
     public static function dataRekapUtama(Request $request, Collection $kelasList, string $aksi, $guru = null): array
     {
         $r = self::rentang($request);
@@ -561,7 +518,6 @@ class AbsenSiswaService
         ];
     }
 
-    /** Siapa yang berhak mengisi Absensi Utama kelas ini pada tanggal tsb (guru jam ke-1 / penggantinya). */
     public static function infoSusulanUtama(string $kelas, Carbon $tgl, $guru): ?array
     {
         $j1 = self::whereKelas(Jadwal::query(), 'kelas', $kelas)
@@ -585,11 +541,6 @@ class AbsenSiswaService
         return ['jadwal_id' => $j1->id, 'boleh' => (bool) $boleh, 'nama' => $nama, 'pengganti' => $p !== null];
     }
 
-    /**
-     * Matriks Absensi Utama satu kelas untuk SEMUA hari sekolah dalam rentang
-     * (termasuk yang belum terjadi). Hari efektif = tanggal yang sudah diabsen utama.
-     * state kolom: sudah | belum (terlewat) | libur | hariini | depan
-     */
     public static function rekapUtama(string $kelas, Carbon $dari, Carbon $sampai, $guru = null): array
     {
         $siswas = self::siswaKelas($kelas, $dari);
@@ -682,7 +633,6 @@ class AbsenSiswaService
         return compact('kolom', 'rekap', 'efektif', 'belumCount', 'liburRentang');
     }
 
-    /** Gabungkan rekap Absensi Utama banyak kelas menjadi satu tabel ("Semua Kelas"). */
     public static function gabungkanUtama(Collection $perKelas): array
     {
         $perTanggal = [];
@@ -754,11 +704,11 @@ class AbsenSiswaService
         ?string $guruAsli,
         ?string $digantiOleh
     ): object {
-        $tanggal   = $now->toDateString();
-        $jamMasuk  = substr((string) ($j->jam_masuk ?: '00:00'), 0, 5);
+        $tanggal    = $now->toDateString();
+        $jamMasuk   = substr((string) ($j->jam_masuk ?: '00:00'), 0, 5);
         $jamSelesai = substr((string) ($j->jam_selesai ?: '23:59'), 0, 5);
-        $toleransi = (int) config('sekolah.absen_siswa_toleransi_menit', 0);
-        $mulai     = Carbon::parse("{$tanggal} {$jamMasuk}", self::TZ)->subMinutes($toleransi);
+        $toleransi  = (int) config('sekolah.absen_siswa_toleransi_menit', 0);
+        $mulai      = Carbon::parse("{$tanggal} {$jamMasuk}", self::TZ)->subMinutes($toleransi);
 
         if ($libur) {
             $status = 'libur';
@@ -773,18 +723,18 @@ class AbsenSiswaService
         }
 
         return (object) [
-            'id'            => $j->id,
-            'kelas'         => $j->kelas,
-            'mapel'         => $j->mapel,
-            'jam_masuk'     => $jamMasuk,
-            'jam_selesai'   => $jamSelesai,
-            'jumlah_siswa'  => self::siswaKelas($j->kelas)->count(),
-            'status'        => $status,
-            'is_pengganti'  => $pengganti,
-            'guru_asli'     => $guruAsli,
-            'diganti_oleh'  => $digantiOleh,
-            'libur'         => $libur?->keterangan,
-            'diabsen_oleh'  => $status === 'sudah' ? self::namaPengabsen($j->kelas, $j->mapel, $tanggal) : null,
+            'id'           => $j->id,
+            'kelas'        => $j->kelas,
+            'mapel'        => $j->mapel,
+            'jam_masuk'    => $jamMasuk,
+            'jam_selesai'  => $jamSelesai,
+            'jumlah_siswa' => self::siswaKelas($j->kelas)->count(),
+            'status'       => $status,
+            'is_pengganti' => $pengganti,
+            'guru_asli'    => $guruAsli,
+            'diganti_oleh' => $digantiOleh,
+            'libur'        => $libur?->keterangan,
+            'diabsen_oleh' => $status === 'sudah' ? self::namaPengabsen($j->kelas, $j->mapel, $tanggal) : null,
         ];
     }
 }

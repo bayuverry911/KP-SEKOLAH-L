@@ -119,14 +119,12 @@ class AbsenSiswaController extends Controller
                 $status = $presensi[$s->id];
 
                 if ($baris->has($s->id)) {
-                    // UPDATE baris yang sudah ada - hanya bila statusnya berubah
                     if ($baris[$s->id]->status !== $status) {
                         DB::table('absensi_siswas')->where('id', $baris[$s->id]->id)
                             ->update(['status' => $status, 'updated_at' => now()]);
                         $berubah++;
                     }
                 } elseif ($meta) {
-                    // Siswa yang baru terdaftar di kelas setelah absen disimpan: satu baris, tanpa duplikasi
                     DB::table('absensi_siswas')->insert([
                         'user_id'      => $meta->user_id,
                         'jadwal_id'    => $meta->jadwal_id,
@@ -160,11 +158,11 @@ class AbsenSiswaController extends Controller
     private function pesanKelola(?object $kartu): ?string
     {
         return match (true) {
-            $kartu === null                  => 'Jadwal ini tidak tersedia untuk Anda hari ini.',
+            $kartu === null                        => 'Jadwal ini tidak tersedia untuk Anda hari ini.',
             (bool) ($kartu->diganti_oleh ?? null) => "Hari ini kelas diajar oleh {$kartu->diganti_oleh}. Hanya guru pengganti yang dapat mengelola absensinya.",
-            $kartu->status === 'libur'       => "Hari ini libur ({$kartu->libur}).",
-            $kartu->status !== 'sudah'       => 'Kelas ini belum diabsen hari ini. Gunakan tombol Mulai Absen pada kartu kelas.',
-            default                          => null,
+            $kartu->status === 'libur'             => "Hari ini libur ({$kartu->libur}).",
+            $kartu->status !== 'sudah'             => 'Kelas ini belum diabsen hari ini. Gunakan tombol Mulai Absen pada kartu kelas.',
+            default                                => null,
         };
     }
 
@@ -172,7 +170,7 @@ class AbsenSiswaController extends Controller
     private function barisAbsen(string $kelas, string $mapel, string $tanggal, bool $kunci = false)
     {
         $q = DB::table('absensi_siswas')
-            ->where('tanggal', $tanggal)
+            ->whereDate('tanggal', $tanggal)
             ->whereRaw('lower(mapel) = ?', [mb_strtolower($mapel)]);
         Absen::whereKelas($q, 'kelas', $kelas);
 
@@ -181,8 +179,6 @@ class AbsenSiswaController extends Controller
 
     // =====================================================================
     //  ABSEN SUSULAN (tanggal terlewat yang belum diabsen)
-    //  Hanya guru yang bertanggung jawab pada tanggal itu: guru pengganti
-    //  bila ada yang di-plot admin, selain itu guru mapel pada jadwal.
     // =====================================================================
     public function formSusulan(Request $request, Jadwal $jadwal, string $tanggal)
     {
@@ -210,7 +206,6 @@ class AbsenSiswaController extends Controller
             return redirect()->route('guru.rekap-siswa', $filter)->with('error', $error);
         }
 
-        // Selesai absen susulan -> langsung kembali ke Rekap (filter kelas & rentang yang sama)
         return $this->simpanKeDb($request, $jadwal, $kartu, $tgl->toDateString(), true, $filter);
     }
 
@@ -218,9 +213,7 @@ class AbsenSiswaController extends Controller
     {
         $siswas    = Absen::siswaKelas($kartu->kelas, $tanggal);
         $pertemuan = Absen::pertemuanBerikutnya($kartu->kelas, $kartu->mapel, $tanggal->toDateString());
-        $now       = $tanggal; // tanggal absen (dikunci) yang ditampilkan di form
-
-        // Status Absensi Utama (sekolah) pada tanggal ini, agar guru mapel bisa membandingkan
+        $now       = $tanggal;
         $utamaInfo = Absen::infoUtama($kartu->kelas, $tanggal->toDateString());
 
         return view('guru.dashboard_absen_siswa', compact('jadwal', 'kartu', 'siswas', 'pertemuan', 'now', 'aksi', 'susulan', 'kembali', 'utamaInfo'));
@@ -295,8 +288,7 @@ class AbsenSiswaController extends Controller
     }
 
     /**
-     * Simpan absen satu kelas untuk satu tanggal -> kembali ke dashboard + toast.
-     * Data tercatat pada kelas + mapel (muncul di rekap guru mapel), user_id = guru yang mengabsen.
+     * Simpan absen satu kelas untuk satu tanggal.
      */
     private function simpanKeDb(Request $request, Jadwal $jadwal, object $kartu, string $tanggal, bool $susulan, ?array $kembaliRekap = null): RedirectResponse
     {
@@ -358,7 +350,6 @@ class AbsenSiswaController extends Controller
                 DB::table('absensi_siswas')->insert($rows);
             });
         } catch (RuntimeException $e) {
-            // QueryException juga turunan RuntimeException: hanya tangani bentrok absen ganda
             $duplikat = $e->getMessage() === 'sudah-diabsen'
                 || ($e instanceof QueryException
                     && str_contains($e->getMessage(), 'absensi_siswas_jadwal_siswa_tanggal_unique'));
@@ -381,7 +372,6 @@ class AbsenSiswaController extends Controller
         );
     }
 
-    /** Tujuan setelah simpan: Rekap (absen susulan) atau Dashboard (absen hari ini). */
     private function kembali(?array $kembaliRekap): RedirectResponse
     {
         return $kembaliRekap !== null
@@ -389,11 +379,6 @@ class AbsenSiswaController extends Controller
             : redirect()->route('guru.dashboard');
     }
 
-    /**
-     * Filter Rekap yang dipertahankan saat absen susulan, supaya guru kembali ke
-     * tampilan yang sama (kelas + rentang tanggal). Bila tidak ada, pakai kelas
-     * jadwal ini dan bulan dari tanggal yang diabsen.
-     */
     private function filterRekap(Request $request, Jadwal $jadwal, string $tanggal): array
     {
         $dari   = $this->parseTanggal($request->query('dari'));
@@ -421,8 +406,9 @@ class AbsenSiswaController extends Controller
         if (preg_match('/^\d{4}-\d{2}$/', (string) $request->query('bulan'))) {
             $filter['bulan'] = $request->query('bulan');
         }
-        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $request->query('tgl'))) {
-            $filter['tgl'] = $request->query('tgl');
+        $tglParam = $request->query('tgl') ?: $request->query('tanggal');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $tglParam)) {
+            $filter['tgl'] = $tglParam;
         }
 
         return $filter;
@@ -430,8 +416,6 @@ class AbsenSiswaController extends Controller
 
     // =====================================================================
     //  REKAP ABSEN SISWA
-    //  - satu kelas: matriks lengkap + "Diabsen oleh" + Hapus Harian + Absen Susulan
-    //  - ALL (semua kelas yang diajar): matriks ringkas, tanpa info pengabsen/hapus
     // =====================================================================
     public function rekap(Request $request)
     {
@@ -439,14 +423,12 @@ class AbsenSiswaController extends Controller
         $guru = Absen::guruDari($user);
         $opsi = $this->opsiKelasMapel($user, $guru);
 
-        // Filter kelas + mapel milik guru ini; "ALL" = seluruh kelas yang ia ajar
         $kunci    = (string) $request->query('kelas_mapel', '');
         $semua    = $kunci === 'ALL' && $opsi->isNotEmpty();
         $terpilih = $semua
             ? ['kelas' => 'Semua Kelas', 'mapel' => null, 'key' => 'ALL']
             : ($opsi->firstWhere('key', $kunci) ?? $opsi->first());
 
-        // ---- filter waktu: bulan | tanggal | rentang ----
         $tahunAktif  = TahunPelajaran::aktif();
         $r           = Absen::rentang($request);
         $dari        = $r['dari'];
@@ -499,9 +481,7 @@ class AbsenSiswaController extends Controller
     }
 
     /**
-     * Matriks satu kelas + mapel: kolom tanggal (semua pertemuan terjadwal), baris siswa, total, %.
-     *
-     * state kolom: sudah | belum | libur | hariini | depan
+     * Matriks satu kelas + mapel: kolom tanggal, baris siswa, total, %.
      */
     private function hitungMatriks(string $kelas, string $mapel, Carbon $dari, Carbon $sampai, $guru, Collection $liburRentang): array
     {
@@ -518,6 +498,17 @@ class AbsenSiswaController extends Controller
             'absensi_siswas.is_pengganti', 'profiles.name as nama_guru',
         ]);
 
+        // Fallback bila siswa tidak terhubung di kelas_siswas pada tanggal lampau namun punya baris di absensi_siswas
+        if ($siswas->isEmpty() && $rows->isNotEmpty()) {
+            $siswaIds = $rows->pluck('siswa_id')->unique()->filter()->values();
+            if ($siswaIds->isNotEmpty()) {
+                $siswas = DB::table('siswas')
+                    ->whereIn('id', $siswaIds)
+                    ->orderBy('nama')
+                    ->get(['id', 'nama', 'nisn', 'kelas']);
+            }
+        }
+
         $jadwals = Absen::whereKelas(Jadwal::query(), 'kelas', $kelas)
             ->whereRaw('lower(mapel) = ?', [mb_strtolower($mapel)])
             ->get();
@@ -529,9 +520,9 @@ class AbsenSiswaController extends Controller
             ->get()
             ->keyBy(fn ($p) => $p->jadwal_id . '|' . $p->tanggal->toDateString());
 
-        $hariIni      = Absen::sekarang()->startOfDay();
-        $kolom        = [];
-        $nilai        = [];
+        $hariIni = Absen::sekarang()->startOfDay();
+        $kolom   = [];
+        $nilai   = [];
 
         foreach ($rows as $r) {
             $tgl = substr((string) $r->tanggal, 0, 10);
@@ -583,8 +574,6 @@ class AbsenSiswaController extends Controller
         ksort($kolom);
         $kolom = collect($kolom);
 
-        // Hari efektif = hanya tanggal yang SUDAH diabsen.
-        // Libur, cuti bersama, belum diabsen, hari ini & masa depan tidak masuk pembagi.
         $efektif    = $kolom->where('state', 'sudah')->count();
         $belumCount = $kolom->where('state', 'belum')->count();
 
@@ -623,7 +612,6 @@ class AbsenSiswaController extends Controller
         return compact('kolom', 'rekap', 'efektif', 'belumCount');
     }
 
-    /** Siapa yang boleh mengisi absen susulan untuk tanggal terlewat ini. */
     private function infoSusulan(Collection $jadwals, Collection $penggantiMap, string $namaHari, string $tgl, $guru): ?array
     {
         $kandidat = $jadwals->filter(fn ($j) => mb_strtolower((string) $j->hari) === $namaHari);
@@ -652,7 +640,6 @@ class AbsenSiswaController extends Controller
         return $pilihan;
     }
 
-    /** Gabungkan matriks beberapa kelas menjadi satu tabel (mode "Semua Kelas"). */
     private function gabungkan(Collection $hasil): array
     {
         $perTanggal = [];
@@ -699,7 +686,7 @@ class AbsenSiswaController extends Controller
                         $st[$tgl]  = $r->st[$tgl] ?? 'kosong';
                     } else {
                         $sel[$tgl] = null;
-                        $st[$tgl]  = 'kosong';   // kelas ini tidak ada pertemuan di tanggal tsb
+                        $st[$tgl]  = 'kosong';
                     }
                 }
 
@@ -731,7 +718,7 @@ class AbsenSiswaController extends Controller
     }
 
     // =====================================================================
-    //  HAPUS ABSEN SATU HARI (seluruh siswa). Hapus per siswa tidak ada.
+    //  HAPUS ABSEN SATU HARI
     // =====================================================================
     public function hapusHari(Request $request): RedirectResponse
     {
@@ -751,8 +738,9 @@ class AbsenSiswaController extends Controller
 
         $balik = $request->only(['kelas_mapel', 'periode', 'dari', 'sampai', 'mode', 'bulan']);
 
-        if ($request->filled('tanggal_filter')) {
-            $balik['tgl'] = $request->input('tanggal_filter');   // filter tanggal tunggal
+        $tglParam = $request->input('tgl') ?: $request->input('tanggal_filter');
+        if ($tglParam) {
+            $balik['tgl'] = $tglParam;
         }
 
         if (! $berhak) {
@@ -761,7 +749,7 @@ class AbsenSiswaController extends Controller
         }
 
         $q = DB::table('absensi_siswas')
-            ->where('tanggal', $data['tanggal'])
+            ->whereDate('tanggal', $data['tanggal'])
             ->whereRaw('lower(mapel) = ?', [mb_strtolower($data['mapel'])]);
         Absen::whereKelas($q, 'kelas', $data['kelas']);
 
@@ -780,26 +768,20 @@ class AbsenSiswaController extends Controller
     // =====================================================================
     //  Helper
     // =====================================================================
-
-    /** Kembalikan redirect bila kartu tidak boleh dipakai absen; null bila boleh. */
     private function tolak(?object $kartu): ?RedirectResponse
     {
         $pesan = match (true) {
-            $kartu === null                    => 'Jadwal ini tidak tersedia untuk Anda pada hari ini.',
-            $kartu->status === 'libur'         => "Hari ini libur ({$kartu->libur}). Absensi tidak dapat dilakukan.",
-            $kartu->status === 'sudah'         => "Kelas {$kartu->kelas} ({$kartu->mapel}) sudah diabsen hari ini. Untuk mengoreksi, hapus absen hari ini lewat Rekap Absen Siswa, lalu absen ulang.",
-            $kartu->status === 'digantikan'    => "Jadwal ini hari ini digantikan oleh {$kartu->diganti_oleh}.",
-            $kartu->status === 'belum'         => "Belum waktunya. Absen kelas ini dibuka mulai pukul {$kartu->jam_masuk} WIB.",
-            default                            => null,
+            $kartu === null                 => 'Jadwal ini tidak tersedia untuk Anda pada hari ini.',
+            $kartu->status === 'libur'      => "Hari ini libur ({$kartu->libur}). Absensi tidak dapat dilakukan.",
+            $kartu->status === 'sudah'      => "Kelas {$kartu->kelas} ({$kartu->mapel}) sudah diabsen hari ini. Untuk mengoreksi, hapus absen hari ini lewat Rekap Absen Siswa, lalu absen ulang.",
+            $kartu->status === 'digantikan' => "Jadwal ini hari ini digantikan oleh {$kartu->diganti_oleh}.",
+            $kartu->status === 'belum'      => "Belum waktunya. Absen kelas ini dibuka mulai pukul {$kartu->jam_masuk} WIB.",
+            default                         => null,
         };
 
         return $pesan ? redirect()->route('guru.dashboard')->with('error', $pesan) : null;
     }
 
-    /**
-     * Pasangan kelas + mapel yang boleh dilihat/diatur guru ini
-     * (dari jadwalnya sendiri dan jadwal yang pernah/akan ia gantikan).
-     */
     private function opsiKelasMapel($user, $guru): Collection
     {
         if (! $guru) {
@@ -823,7 +805,6 @@ class AbsenSiswaController extends Controller
             ->map(fn ($j) => ['kelas' => $j->kelas, 'mapel' => $j->mapel])
             ->unique(fn ($o) => Absen::normalKelas($o['kelas']) . '|' . mb_strtolower($o['mapel']));
 
-        // Cadangan: guru belum punya jadwal -> pakai data kelas & mapel di profil guru
         if ($opsi->isEmpty() && filled($guru->mata_pelajaran)) {
             $mentah = (string) $guru->getRawOriginal('kelas');
             $daftar = json_decode($mentah, true);

@@ -1,3 +1,4 @@
+absen guru
 @use('App\Services\AbsenSiswaService', 'Absen')
 <!DOCTYPE html>
 <html lang="id">
@@ -153,9 +154,9 @@
                             <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-100">
                                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                     <h3 class="text-sm font-bold text-slate-900">Pilih Presensi</h3>
-                                    <span class="text-[11px] font-semibold text-slate-500">
+                                    <!-- <span class="text-[11px] font-semibold text-slate-500">
                                         Masuk: <b>06:00–08:30</b> (Batas Telat 07:20) • Pulang: <b>13:35–16:30</b>
-                                    </span>
+                                    </span> -->
                                 </div>
 
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
