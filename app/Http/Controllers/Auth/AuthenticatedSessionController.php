@@ -67,7 +67,7 @@ class AuthenticatedSessionController extends Controller
         // 4. Regenerasi CSRF Token agar formulir login berikutnya segar
         $request->session()->regenerateToken();
 
-        // 5. Redirect ke halaman login (dengan header anti-cache opsional dari middleware / response)
+        // 5. Redirect ke halaman login
         return redirect()->route('login');
     }
 }

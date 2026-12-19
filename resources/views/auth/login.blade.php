@@ -204,6 +204,24 @@
             margin-bottom: 2px;
         }
 
+        .lock-box {
+            background: #fffbeb;
+            border: 1.5px solid #fcd34d;
+            color: #92400e;
+            border-radius: 16px;
+            padding: 11px 15px;
+            margin-bottom: 16px;
+            display: none;
+            align-items: flex-start;
+            gap: 10px;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .lock-box.is-active {
+            display: flex;
+        }
+
         .status-box {
             background: #ecfdf5;
             border: 1.5px solid #6ee7b7;
@@ -251,7 +269,7 @@
             border-radius: 999px;
             font-size: 15px;
             outline: none;
-            transition: border-color 0.2s, box-shadow 0.2s;
+            transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
         }
 
         .form-control::placeholder {
@@ -261,6 +279,11 @@
         .form-control:focus {
             border-color: #0e5848;
             box-shadow: 0 0 0 3px rgba(23, 120, 98, 0.22);
+        }
+
+        .form-control:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
         }
 
         .form-control.is-invalid {
@@ -318,18 +341,23 @@
             justify-content: center;
             gap: 10px;
             box-shadow: 0 8px 18px rgba(10, 62, 50, 0.25);
-            transition: background 0.2s, transform 0.15s;
+            transition: background 0.2s, transform 0.15s, opacity 0.2s;
         }
 
-        .btn-submit:hover {
+        .btn-submit:hover:not(:disabled) {
             background: #115c4b;
         }
 
-        .btn-submit:active {
+        .btn-submit:active:not(:disabled) {
             transform: scale(0.99);
         }
 
-        /* Tablet & Mobile (<= 900px) */
+        .btn-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            background: #4b6b63;
+        }
+
         @media (max-width: 900px) {
             body {
                 align-items: flex-start;
@@ -411,7 +439,6 @@
                 font-size: 14px;
             }
 
-            /* Font-size >= 16px mencegah auto-zoom di iOS/Android saat fokus input */
             .form-control {
                 height: 48px;
                 font-size: 16px;
@@ -434,7 +461,6 @@
             }
         }
 
-        /* Layar HP Sangat Kecil (<= 380px) */
         @media (max-width: 380px) {
             body {
                 padding: 10px 8px 18px;
@@ -505,14 +531,26 @@
                 </div>
             @endif
 
+            @php
+                $serverLockSeconds = (int) session('login_lock_seconds', 0);
+            @endphp
+
+            <div id="lockBox" class="lock-box" role="status" aria-live="polite" data-server-lock-seconds="{{ $serverLockSeconds }}">
+                <i class="fa-solid fa-clock" style="margin-top: 2px;"></i>
+                <div>
+                    <strong>Terlalu Banyak Percobaan Login Gagal</strong>
+                    <span id="lockMessage">Percobaan login gagal 5 kali berturut-turut. Silakan tunggu 60 detik sebelum mencoba lagi.</span>
+                </div>
+            </div>
+
             @if ($errors->any())
                 @php
                     $errText = strtolower($errors->first());
                     $simpleMessage = (str_contains($errText, 'credential') || str_contains($errText, 'match') || str_contains($errText, 'password') || str_contains($errText, 'email'))
                         ? 'Wrong email or password. Please check and try again.'
-                        : 'Cannot log in. Please check your input and try again.';
+                        : $errors->first();
                 @endphp
-                <div class="alert-box" role="alert">
+                <div class="alert-box" role="alert" data-login-failed="1">
                     <i class="fa-solid fa-circle-exclamation" style="margin-top: 2px;"></i>
                     <div>
                         <strong>Login Failed</strong>
@@ -521,7 +559,7 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ route('login') }}" novalidate>
+            <form id="loginForm" method="POST" action="{{ route('login') }}" novalidate>
                 @csrf
 
                 <div class="form-group">
@@ -564,9 +602,9 @@
                     </label>
                 </div>
 
-                <button type="submit" class="btn-submit">
+                <button type="submit" id="btnSubmit" class="btn-submit">
                     <i class="fa-solid fa-right-to-bracket"></i>
-                    <span>MASUK</span>
+                    <span id="btnSubmitText">MASUK</span>
                 </button>
             </form>
         </div>
@@ -575,7 +613,13 @@
     <script>
         const toggleBtn = document.getElementById('togglePassword');
         const passwordInput = document.getElementById('password');
+        const emailInput = document.getElementById('email');
         const eyeIcon = document.getElementById('eyeIcon');
+        const loginForm = document.getElementById('loginForm');
+        const btnSubmit = document.getElementById('btnSubmit');
+        const btnSubmitText = document.getElementById('btnSubmitText');
+        const lockBox = document.getElementById('lockBox');
+        const lockMessage = document.getElementById('lockMessage');
 
         if (toggleBtn && passwordInput && eyeIcon) {
             toggleBtn.addEventListener('click', function () {
@@ -585,6 +629,124 @@
                 eyeIcon.classList.toggle('fa-eye-slash', isPwd);
             });
         }
+
+        const MAX_FAILED_ATTEMPTS = 5;
+        const COOLDOWN_SECONDS = 60;
+        const STORAGE_FAIL_KEY = 'smp_djojoredjo_login_fails';
+        const STORAGE_LOCK_UNTIL_KEY = 'smp_djojoredjo_login_lock_until';
+
+        let countdownTimer = null;
+
+        function getFailedCount() {
+            const val = parseInt(sessionStorage.getItem(STORAGE_FAIL_KEY) || '0', 10);
+            return Number.isNaN(val) ? 0 : val;
+        }
+
+        function setFailedCount(count) {
+            sessionStorage.setItem(STORAGE_FAIL_KEY, String(Math.max(0, count)));
+        }
+
+        function getLockUntil() {
+            const val = parseInt(sessionStorage.getItem(STORAGE_LOCK_UNTIL_KEY) || '0', 10);
+            return Number.isNaN(val) ? 0 : val;
+        }
+
+        function setLockUntil(timestampMs) {
+            if (timestampMs > 0) {
+                sessionStorage.setItem(STORAGE_LOCK_UNTIL_KEY, String(timestampMs));
+            } else {
+                sessionStorage.removeItem(STORAGE_LOCK_UNTIL_KEY);
+            }
+        }
+
+        function setFormLocked(locked, remainingSec = 0) {
+            if (emailInput) emailInput.disabled = locked;
+            if (passwordInput) passwordInput.disabled = locked;
+            if (toggleBtn) toggleBtn.disabled = locked;
+            if (btnSubmit) btnSubmit.disabled = locked;
+
+            if (lockBox) {
+                lockBox.classList.toggle('is-active', locked);
+            }
+
+            if (locked) {
+                if (lockMessage) {
+                    lockMessage.textContent = 'Percobaan login gagal ' + MAX_FAILED_ATTEMPTS + ' kali berturut-turut. Silakan tunggu ' + remainingSec + ' detik sebelum mencoba lagi.';
+                }
+                if (btnSubmitText) {
+                    btnSubmitText.textContent = 'TUNGGU ' + remainingSec + 'D';
+                }
+            } else {
+                if (btnSubmitText) {
+                    btnSubmitText.textContent = 'MASUK';
+                }
+            }
+        }
+
+        function startCountdownIfLocked() {
+            if (countdownTimer) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
+            }
+
+            const updateState = () => {
+                const now = Date.now();
+                const lockUntil = getLockUntil();
+                const remainingMs = lockUntil - now;
+
+                if (remainingMs > 0) {
+                    const remainingSec = Math.ceil(remainingMs / 1000);
+                    setFormLocked(true, remainingSec);
+                } else {
+                    setLockUntil(0);
+                    setFailedCount(0);
+                    setFormLocked(false, 0);
+                    if (countdownTimer) {
+                        clearInterval(countdownTimer);
+                        countdownTimer = null;
+                    }
+                }
+            };
+
+            updateState();
+
+            if (getLockUntil() > Date.now()) {
+                countdownTimer = setInterval(updateState, 500);
+            }
+        }
+
+        const serverLockSec = parseInt(lockBox?.dataset.serverLockSeconds || '0', 10) || 0;
+        const currentLockUntil = getLockUntil();
+
+        if (serverLockSec > 0) {
+            const targetLockUntil = Date.now() + serverLockSec * 1000;
+            if (targetLockUntil > currentLockUntil) {
+                setLockUntil(targetLockUntil);
+            }
+            setFailedCount(0);
+        } else if (currentLockUntil <= Date.now()) {
+            const loginFailedAlert = document.querySelector('[data-login-failed="1"]');
+            if (loginFailedAlert) {
+                const nextFails = getFailedCount() + 1;
+                if (nextFails >= MAX_FAILED_ATTEMPTS) {
+                    setLockUntil(Date.now() + COOLDOWN_SECONDS * 1000);
+                    setFailedCount(0);
+                } else {
+                    setFailedCount(nextFails);
+                }
+            }
+        }
+
+        if (loginForm) {
+            loginForm.addEventListener('submit', function (e) {
+                if (getLockUntil() > Date.now()) {
+                    e.preventDefault();
+                    startCountdownIfLocked();
+                }
+            });
+        }
+
+        startCountdownIfLocked();
     </script>
 </body>
 </html>
